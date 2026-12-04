@@ -1,13 +1,15 @@
 {
   "name": "agents-monitor",
   "owner": {
-    "name": "Allan"
+    "name": "Allan",
+    "url": "https://github.com/allanscofield"
   },
   "plugins": [
     {
       "name": "agents-monitor",
-      "source": "./"
+      "source": "./",
+      "description": "Live panel of Claude Code agents: subagents, advisor, timeline, and the wiki pages read and written"
     }
   ],
-  "description": "Painel ao vivo dos agentes do Claude Code: subagentes, advisor, linha do tempo e páginas da wiki lidas e escritas"
+  "description": "Live panel of Claude Code agents: subagents, advisor, timeline, and the wiki pages read and written"
 }

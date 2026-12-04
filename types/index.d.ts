@@ -76,6 +76,12 @@ export type FeedEvent = {
 }
 
 export type ModelTokens = { input: number; output: number }
+export type Stage = 'explore' | 'edit' | 'test' | 'research' | 'delegate' | 'review' | 'ship'
+export type SpanOutcome = 'running' | 'ok' | 'error'
+export type ToolSpan = { agentId: string; tool: string; detail: string; start: number; end?: number; outcome: SpanOutcome; stage: Stage; category: ToolCategory }
+export type ToolStat = { n: number; totalMs: number; done: number; fails: number; lastDetail: string; lastFailed: boolean }
+export type FileStat = { added: number; removed: number; edits: number; lastAt: number }
+export type SessionTokens = { input: number; output: number; cacheRead: number; cacheWrite: number }
 
 export type Snapshot = {
   startedAt: number
@@ -85,16 +91,27 @@ export type Snapshot = {
   wiki: Record<string, WikiPage>
   wikiMarks: WikiMark[]
   wikiSearches: number
-  declared: string[] | null
   feed: FeedEvent[]
   links: Link[]
   context?: ContextState
   tokens: Record<string, ModelTokens>
+  spans: ToolSpan[]
+  toolStats: Record<string, ToolStat>
+  slowest?: { tool: string; ms: number }
+  files: Record<string, FileStat>
+  linesAdded: number
+  linesRemoved: number
+  usage: SessionTokens
+  turns: number
+  costUsd?: number
+  wikiTotal?: number
+  firstWikiReadAt?: number
+  firstCodeEditAt?: number
   isBackfilled: boolean
 }
 
 declare module 'claude-code' {
   interface PluginState {
-    'agents-monitor': { snapshot: Snapshot | null; tick: number; windowMs: number }
+    'agents-monitor': { snapshot: Snapshot | null; tick: number; windowMs: number; frame: number }
   }
 }

@@ -1,10 +1,13 @@
 {
   "name": "agents-monitor",
-  "version": "0.1.0",
-  "description": "Painel ao vivo dos agentes da sessão: sessão principal, subagentes, advisor, linha do tempo e páginas da wiki lidas e escritas",
+  "version": "0.2.0",
+  "description": "Live panel of the agents in a Claude Code session: main session, subagents, advisor, timeline, context window, and the wiki pages read and written",
   "author": {
-    "name": "Allan"
+    "name": "Allan",
+    "url": "https://github.com/allanscofield"
   },
-  "types": "./types/index.d.ts",
-  "license": "MIT"
+  "repository": "https://github.com/allanscofield/agents-monitor",
+  "license": "MIT",
+  "keywords": ["agents", "subagents", "monitor", "advisor", "wiki", "llm-wiki", "observability"],
+  "types": "./types/index.d.ts"
 }

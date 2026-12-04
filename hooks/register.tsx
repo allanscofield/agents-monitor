@@ -4,18 +4,20 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Snapshot } from '../types'
 import * as model from './model'
 import { renderSvg } from './svg'
+import { FRAME_MS, isFlowing } from './current'
 import { terminalView } from './terminal'
 
 const PANE = 'agents-monitor'
 const snapshot = atom({ plugin: 'agents-monitor', key: 'snapshot' } as const, null)
 const tick = atom({ plugin: 'agents-monitor', key: 'tick' } as const, 0)
 const windowMs = atom({ plugin: 'agents-monitor', key: 'windowMs' } as const, 30 * 60_000)
+const frame = atom({ plugin: 'agents-monitor', key: 'frame' } as const, 0)
 
 const WINDOWS: [string, number][] = [
   ['15 min', 15 * 60_000],
   ['30 min', 30 * 60_000],
   ['1 h', 60 * 60_000],
-  ['sessão', 0],
+  ['session', 0],
 ]
 
 type Dollar = Pick<EngineInterface, 'state' | 'clock'>
@@ -31,10 +33,11 @@ async function readContext($: EngineInterface, isDetailed: boolean) {
   const now = await $.clock.now()
   const wantsBreakdown = isDetailed && now - breakdownAt > 10_000
   if (wantsBreakdown) breakdownAt = now
-  const { context } = await $.session.usage(wantsBreakdown ? { breakdown: 'summary' } : undefined)
+  const usage = await $.session.usage(wantsBreakdown ? { breakdown: 'summary' } : undefined)
+  const { context } = usage
   const breakdown = context.breakdown
   await apply($, s =>
-    model.applyContext(s, {
+    model.applyContext(model.applyCost(s, usage.cost?.usd), {
       at: now,
       tokens: context.tokens,
       window: context.window,
@@ -45,10 +48,20 @@ async function readContext($: EngineInterface, isDetailed: boolean) {
   )
 }
 
+async function countWikiPages($: EngineInterface) {
+  try {
+    const cwd = await $.session.cwd()
+    const entries = await $.fs.list(`${cwd}/docs`)
+    const total = entries.filter(entry => entry.kind === 'file' && entry.name.endsWith('.md')).length
+    await apply($, s => model.applyWikiTotal(s, total))
+  } catch {
+    await apply($, s => model.applyWikiTotal(s, undefined))
+  }
+}
+
 async function backfill($: EngineInterface) {
   const messages = await $.session.messages()
   const main = {
-    assistantTexts: messages.filter(m => m.role === 'assistant').map(m => m.text),
     toolUses: messages.flatMap(m => m.toolUses.map(use => ({ tool: use.tool, input: use.input, isError: use.isError }))),
   }
   const agents: model.HistoryAgent[] = []
@@ -73,7 +86,7 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'agents-monitor',
-        description: 'Abre o painel ao vivo dos agentes, do advisor e da wiki',
+        description: 'Open the live panel of agents, the advisor and the wiki',
       })
       const settings = (await $.settings.read()) as Record<string, unknown>
       const advisorModel = typeof settings.advisorModel === 'string' ? settings.advisorModel : undefined
@@ -86,12 +99,23 @@ export const register: Register = on => {
       } else {
         await update($, snapshot, s => (s ? { ...model.migrate(s), advisorModel, startedAt } : s))
       }
-      $.clock.every(4000, () => {
+      void countWikiPages($)
+      let ticks = 0
+      $.clock.every(1000, () => {
+        ticks += 1
         void Promise.all([read($, snapshot), $.clock.now()]).then(([s, now]) =>
-          s && model.needsTick(s, now) ? update($, tick, n => (n ?? 0) + 1) : undefined,
+          s && (model.isLive(s) || (ticks % 4 === 0 && model.needsTick(s, now))) ? update($, tick, n => (n ?? 0) + 1) : undefined,
         )
       })
-      if ((await $.store.get('isOpen')) === true) void $.ui.open({ id: PANE, title: 'Agentes' })
+      $.clock.every(FRAME_MS, () => {
+        void Promise.all([read($, snapshot), $.clock.now()]).then(([s, now]) => {
+          if (!s) return undefined
+          const subs = Object.values(s.agents).filter(row => row.id !== model.MAIN)
+          const mainBusy = s.agents[model.MAIN]?.status === 'running' && model.openSpan(s, model.MAIN) !== undefined
+          return isFlowing(subs, now) || mainBusy ? update($, frame, () => now) : undefined
+        })
+      })
+      if ((await $.store.get('isOpen')) === true) void $.ui.open({ id: PANE, title: 'Agents' })
     } catch (error) {
       $.ui.log(`agents-monitor: ${String(error)}`)
     }
@@ -99,9 +123,9 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'agents-monitor' }, async $ => {
-    await $.ui.open({ id: PANE, title: 'Agentes' })
+    await $.ui.open({ id: PANE, title: 'Agents' })
     await $.store.set('isOpen', true)
-    return { text: 'Painel de agentes aberto. Ele volta sozinho nas próximas sessões até você fechar.' }
+    return { text: 'Agents panel open. It reopens by itself in future sessions until you close it.' }
   })
 
   on('ui.close', { id: PANE }, async ($, e, next) => {
@@ -114,11 +138,9 @@ export const register: Register = on => {
     const recorded = apply($, (s, now) => model.applyToolStart(s, { at: now, agentId: e.agentId, tool: String(e.tool), input })).catch(() => {})
     const result = await next(e)
     await recorded
-    if (result.isError) {
-      try {
-        await apply($, s => model.applyToolEnd(s, e.agentId, true))
-      } catch {}
-    }
+    try {
+      await apply($, (s, now) => model.applyToolEnd(s, e.agentId, Boolean(result.isError), now))
+    } catch {}
     return result
   }).catch(($, e, next) => next(e))
 
@@ -196,13 +218,14 @@ export const register: Register = on => {
     const span = await read($, windowMs)
     const s = current ? model.migrate(current) : model.emptySnapshot(now)
     if (e.surface === 'terminal') {
-      return terminalView($.ui.resolve(e), s, now, e.props.bodyColumns)
+      const rows = e.props.scroll?.bodyRows ?? 60
+      return terminalView($.ui.resolve(e), s, now, e.props.bodyColumns, rows, span, await read($, frame))
     }
     if (e.surface === 'mobile') {
       const { Box, Svg } = $.ui.resolve(e)
       return (
         <Box flexDirection="column">
-          <Svg source={renderSvg(s, { width: 420, now, windowMs: span })} alt="Monitor de agentes" />
+          <Svg source={renderSvg(s, { width: 420, now, windowMs: span })} alt="Agents monitor" />
         </Box>
       )
     }
@@ -220,7 +243,7 @@ export const register: Register = on => {
             />
           ))}
         </Box>
-        <Svg source={renderSvg(s, { width, now, windowMs: span })} alt="Monitor de agentes: interação entre a sessão principal, os subagentes, o advisor e a wiki" />
+        <Svg source={renderSvg(s, { width, now, windowMs: span })} alt="Agents monitor: interaction between the main session, the subagents, the advisor and the wiki" />
       </Box>
     )
   })

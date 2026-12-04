@@ -75,7 +75,7 @@ export function agentColor(row: AgentRow | undefined): string {
 
 export function agentName(row: AgentRow | undefined, id: string): string {
   if (!row) return id.slice(0, 8)
-  if (row.id === MAIN) return 'principal'
+  if (row.id === MAIN) return 'main'
   return GENERIC_TYPES.has(row.type) ? row.label : `${row.type} · ${row.label}`
 }
 
@@ -216,13 +216,6 @@ function statusGlyph(c: Canvas, cx: number, cy: number, row: AgentRow) {
   }
 }
 
-function checkIcon(c: Canvas, cx: number, cy: number) {
-  c.push(
-    `<circle cx="${n(cx)}" cy="${n(cy)}" r="7" fill="${STATUS.good}" fill-opacity="0.16"/>`,
-    `<path d="M ${n(cx - 3)} ${n(cy + 0.2)} l 2 2.1 l 4 -4.3" fill="none" stroke="${STATUS.good}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-  )
-}
-
 function warnIcon(c: Canvas, cx: number, cy: number) {
   c.push(
     `<circle cx="${n(cx)}" cy="${n(cy)}" r="7" fill="${STATUS.warning}" fill-opacity="0.16"/>`,
@@ -244,18 +237,18 @@ const header: Section = (c, x, y, w, { s, now, agents }) => {
   const running = agents.filter(row => row.status === 'running').length + (s.agents[MAIN]?.status === 'running' ? 1 : 0)
   const mark = logo(x, y - 2, w >= 420 ? 30 : 24, { live })
   c.push(mark.svg)
-  c.pill(x + mark.w + 14, y + 2, live ? 'AO VIVO' : 'OCIOSO', { dot: live ? STATUS.good : INK.muted, pulse: live, color: live ? INK.primary : INK.muted })
+  c.pill(x + mark.w + 14, y + 2, live ? 'LIVE' : 'IDLE', { dot: live ? STATUS.good : INK.muted, pulse: live, color: live ? INK.primary : INK.muted })
   c.text(x + w, y + 17, formatDuration(now - s.startedAt), { size: 11, fill: INK.muted, anchor: 'end', font: 'mono', tabular: true })
   y += 16
   const big = String(running)
   c.text(x - 2, y + 82, big, { size: 56, weight: 600, font: 'display', spacing: -2.5 })
   const bx = x + big.length * 31 + 10
-  c.text(bx, y + 62, running === 1 ? 'agente trabalhando' : 'agentes trabalhando', { size: 14, weight: 500, fill: INK.primary })
+  c.text(bx, y + 62, running === 1 ? 'agent working' : 'agents working', { size: 14, weight: 500, fill: INK.primary })
   c.text(
     bx,
     y + 81,
     fit(
-      `${plural(agents.length + 1, 'agente', 'agentes')} na sessão · ${plural(s.advisor.length, 'consulta', 'consultas')} ao advisor${s.context?.percent !== undefined ? ` · contexto ${s.context.percent}%` : ''}`,
+      `${plural(agents.length + 1, 'agent', 'agents')} in session · ${plural(s.advisor.length, 'advisor call', 'advisor calls')}${s.context?.percent !== undefined ? ` · context ${s.context.percent}%` : ''}`,
       w - (bx - x),
       6.1,
     ),
@@ -326,17 +319,17 @@ function bookIcon(c: Canvas, x: number, y: number, color: string) {
 function phaseShort(row: AgentRow, phase: Phase, now: number): { icon: string; text: string; color: string } {
   switch (phase.kind) {
     case 'dispatch':
-      return { icon: '▼', text: `▼ ordem${row.promptChars !== undefined ? ` ${formatTokens(row.promptChars)}` : ''}`, color: INK.primary }
+      return { icon: '▼', text: `▼ task${row.promptChars !== undefined ? ` ${formatTokens(row.promptChars)}` : ''}`, color: INK.primary }
     case 'message':
-      return { icon: '▼', text: '▼ mensagem', color: INK.primary }
+      return { icon: '▼', text: '▼ message', color: INK.primary }
     case 'working':
-      return { icon: '●', text: `● ${row.lastTool?.split(' ')[0] ?? 'pensando'}`, color: INK.secondary }
+      return { icon: '●', text: `● ${row.lastTool?.split(' ')[0] ?? 'thinking'}`, color: INK.secondary }
     case 'reply':
-      return { icon: '▲', text: `▲ resposta${row.replyChars !== undefined ? ` ${formatTokens(row.replyChars)}` : ''}`, color: INK.primary }
+      return { icon: '▲', text: `▲ reply${row.replyChars !== undefined ? ` ${formatTokens(row.replyChars)}` : ''}`, color: INK.primary }
     case 'replied':
-      return { icon: '✓', text: `✓ há ${formatDuration(now - phase.since)}`, color: INK.muted }
+      return { icon: '✓', text: `✓ ${formatDuration(now - phase.since)} ago`, color: INK.muted }
     case 'failed':
-      return { icon: '✕', text: '✕ falhou', color: STATUS.critical }
+      return { icon: '✕', text: '✕ failed', color: STATUS.critical }
     case 'aborted':
       return { icon: '■', text: '■ parado', color: INK.muted }
   }
@@ -385,11 +378,11 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
     else if (phase.kind === 'reply') counts.up += 1
   }
   const meta = [
-    counts.down ? `${counts.down} recebendo ordem` : '',
-    counts.working ? `${counts.working} trabalhando` : '',
-    counts.up ? `${counts.up} respondendo` : '',
+    counts.down ? `${counts.down} receiving task` : '',
+    counts.working ? `${counts.working} working` : '',
+    counts.up ? `${counts.up} replying` : '',
   ].filter(Boolean)
-  c.heading(x, y, w, 'Interação', meta.length ? meta.join(' · ') : `${plural(agents.length, 'subagente', 'subagentes')} · ${plural((s.links ?? []).length, 'troca', 'trocas')}`)
+  c.heading(x, y, w, 'Interaction', meta.length ? meta.join(' · ') : `${plural(agents.length, 'subagent', 'subagents')} · ${plural((s.links ?? []).length, 'exchange', 'exchanges')}`)
 
   const mainY = top + (contentH - leftH) / 2
   const mcx = x0 + leftW / 2
@@ -412,7 +405,7 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
     { idle: INK.baseline, energy: wikiEnergy(mainWiki) },
   )
   if (mainWiki.slug) {
-    const label = `principal ${mainWiki.touch === 'write' ? 'escrevendo' : 'lendo'} ${mainWiki.slug}.md`
+    const label = `main ${mainWiki.touch === 'write' ? 'writing' : 'reading'} ${mainWiki.slug}.md`
     const lw = Math.min(label.length * 6 + 20, cardsW)
     c.push(`<rect x="${n((mcx + wcx) / 2 - lw / 2)}" y="${n(busY - 10)}" width="${n(lw)}" height="20" rx="10" fill="${INK.core1}" stroke="${mainWiki.touch === 'write' ? CATEGORY_COLOR.write : CATEGORY_COLOR.read}" stroke-opacity="0.6"/>`)
     c.text((mcx + wcx) / 2, busY + 4, fit(label, lw - 16, 6), { size: 10.5, anchor: 'middle', fill: INK.primary })
@@ -477,23 +470,23 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
     else c.push(`<circle cx="${n(x0 + 26)}" cy="${n(mainY + 28)}" r="10" fill="none" stroke="${mainColor}" stroke-opacity="0.5" stroke-width="1.6"/>`)
     c.push(`<circle cx="${n(x0 + 26)}" cy="${n(mainY + 28)}" r="4" fill="${mainColor}"/>`)
     c.text(x0 + 46, mainY + 26, fit(modelLabel(main?.model), leftW - 100, 8.5), { size: 15, weight: 600, font: 'display' })
-    c.text(x0 + 46, mainY + 42, 'sessão principal', { size: 11, fill: INK.muted })
+    c.text(x0 + 46, mainY + 42, 'main session', { size: 11, fill: INK.muted })
     const level = main?.effort ? EFFORTS.indexOf(main.effort) : -1
     EFFORTS.forEach((_, i) => {
       const bh = 6 + i * 3
       c.push(`<rect x="${n(x0 + leftW - 52 + i * 8)}" y="${n(mainY + 36 - bh)}" width="4.5" height="${bh}" rx="2" fill="${i <= level ? mainColor : INK.baseline}"/>`)
     })
-    const status = waiting > 0 ? `aguardando ${plural(waiting, 'subagente', 'subagentes')}` : mainActive ? 'trabalhando' : 'aguardando o próximo prompt'
+    const status = waiting > 0 ? `waiting on ${plural(waiting, 'subagent', 'subagents')}` : mainActive ? 'working' : 'waiting for the next prompt'
     c.text(x0 + 16, mainY + 68, fit(status, leftW - 32, 6.4), { size: 12, weight: 500, fill: waiting > 0 || mainActive ? INK.primary : INK.muted })
     const sent = (s.links ?? []).filter(link => link.from === MAIN && link.kind !== 'reply').length
     const got = (s.links ?? []).filter(link => link.to === MAIN && link.kind === 'reply').length
     const lines = [
-      `▼ ${plural(sent, 'ordem enviada', 'ordens enviadas')}`,
-      `▲ ${plural(got, 'resposta recebida', 'respostas recebidas')}`,
-      `${main?.steps ?? 0} passos · ${main?.tools ?? 0} tools · ${formatTokens((main?.tokensIn ?? 0) + (main?.tokensOut ?? 0))} tok`,
+      `▼ ${plural(sent, 'task sent', 'tasks sent')}`,
+      `▲ ${plural(got, 'reply received', 'replies received')}`,
+      `${main?.steps ?? 0} steps · ${main?.tools ?? 0} tools · ${formatTokens((main?.tokensIn ?? 0) + (main?.tokensOut ?? 0))} tok`,
     ]
     lines.forEach((line, i) => c.text(x0 + 16, mainY + 90 + i * 17, fit(line, leftW - 32, 5.9), { size: 10.5, fill: INK.secondary }))
-    const ctxLabel = s.context?.tokens === undefined ? 'contexto —' : `contexto ${s.context.percent ?? percentOf(s.context.tokens, s.context.window)}% · ${formatTokens(s.context.tokens)}/${formatTokens(s.context.window)}`
+    const ctxLabel = s.context?.tokens === undefined ? 'context —' : `context ${s.context.percent ?? percentOf(s.context.tokens, s.context.window)}% · ${formatTokens(s.context.tokens)}/${formatTokens(s.context.window)}`
     c.text(x0 + 16, mainY + 150, fit(ctxLabel, leftW - 32, 5.9), { size: 10.5, fill: INK.secondary })
     gauge(c, x0 + 16, mainY + 156, leftW - 32, 4, s.context?.tokens, s.context?.window ?? 200_000)
     c.text(x0 + 16, mainY + mainH - 10, fit(main?.lastTool ?? '—', leftW - 32, 6.2), { size: 10, font: 'mono', fill: INK.muted })
@@ -505,14 +498,14 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
     if (advAge < 12_000) spark(c, mcx, ay, advColor)
     c.text(mcx, ay + 4.5, String(s.advisor.length), { size: 13, weight: 650, anchor: 'middle', font: 'display' })
     c.text(mcx + 28, ay - 2, s.advisorModel ? `advisor · ${modelLabel(s.advisorModel)}` : 'advisor', { size: 11.5, weight: 600 })
-    c.text(mcx + 28, ay + 13, lastAdvisor ? `respondeu há ${formatDuration(advAge)}` : 'em espera', { size: 10.5, fill: INK.muted })
+    c.text(mcx + 28, ay + 13, lastAdvisor ? `replied ${formatDuration(advAge)} ago` : 'standing by', { size: 10.5, fill: INK.muted })
   } else {
     const cy = mainY + 26
     c.push(`<circle cx="${n(mcx)}" cy="${n(cy)}" r="22" fill="${INK.core0}" stroke="${mainColor}" stroke-opacity="0.6" stroke-width="1.4"/>`)
     if (mainActive) spinner(c, mcx, cy, 22, mainColor)
     c.push(`<circle cx="${n(mcx)}" cy="${n(cy)}" r="5" fill="${mainColor}"/>`)
     c.text(mcx, cy + 38, fit(modelLabel(main?.model), leftW, 6), { size: 10.5, weight: 600, anchor: 'middle' })
-    c.text(mcx, cy + 52, s.context?.percent !== undefined ? `ctx ${s.context.percent}%` : waiting > 0 ? `espera ${waiting}` : 'principal', { size: 9.5, fill: s.context?.percent !== undefined ? fillColor(s.context.percent) : INK.muted, anchor: 'middle' })
+    c.text(mcx, cy + 52, s.context?.percent !== undefined ? `ctx ${s.context.percent}%` : waiting > 0 ? `waiting ${waiting}` : 'main', { size: 9.5, fill: s.context?.percent !== undefined ? fillColor(s.context.percent) : INK.muted, anchor: 'middle' })
     const ay = advY + 18
     c.push(
       `<rect x="${n(mcx - 10)}" y="${n(ay - 10)}" width="20" height="20" rx="5" transform="rotate(45 ${n(mcx)} ${n(ay)})" fill="${advColor}" fill-opacity="0.16" stroke="${advColor}" stroke-width="1.4"/>`,
@@ -523,7 +516,7 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
 
   if (shown.length === 0) {
     c.push(`<rect x="${n(cardsX)}" y="${n(cardsY)}" width="${n(cardsW)}" height="${cardH}" rx="14" fill="none" stroke="${INK.faint}" stroke-dasharray="4 5"/>`)
-    c.text(cardsX + cardsW / 2, cardsY + cardH / 2 + 4, fit('nenhum subagente nesta sessão ainda', cardsW - 16, 5.4), { size: 11, fill: INK.muted, anchor: 'middle' })
+    c.text(cardsX + cardsW / 2, cardsY + cardH / 2 + 4, fit('no subagents in this session yet', cardsW - 16, 5.4), { size: 11, fill: INK.muted, anchor: 'middle' })
   }
   shown.forEach((row, i) => {
     const cy0 = cardsY + i * (cardH + cardGap)
@@ -565,7 +558,7 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
     })
   })
   if (extra > 0) {
-    c.text(cardsX + 4, cardsY + cardsH - 6, `+${plural(extra, 'subagente anterior', 'subagentes anteriores')}`, { size: 11, fill: INK.muted })
+    c.text(cardsX + 4, cardsY + cardsH - 6, `+${plural(extra, 'earlier subagent', 'earlier subagents')}`, { size: 11, fill: INK.muted })
   }
 
   const hotWiki = s.wikiMarks.filter(mark => now - mark.at < WIKI_HOT_MS)
@@ -580,14 +573,14 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
     )
     bookIcon(c, wikiX + 16, wikiY + 14, isWriting ? CATEGORY_COLOR.write : isReading ? CATEGORY_COLOR.read : INK.secondary)
     c.text(wikiX + 50, wikiY + 30, 'Wiki', { size: 15, weight: 600, font: 'display' })
-    c.text(wikiX + 50, wikiY + 45, isWriting ? 'sendo escrita agora' : isReading ? 'sendo lida agora' : 'docs/ · em repouso', { size: 10.5, fill: isWriting || isReading ? INK.primary : INK.muted })
+    c.text(wikiX + 50, wikiY + 45, isWriting ? 'being written now' : isReading ? 'being read now' : 'docs/ · idle', { size: 10.5, fill: isWriting || isReading ? INK.primary : INK.muted })
     c.text(wikiX + 16, wikiY + 76, String(reads), { size: 22, weight: 600, font: 'display', fill: CATEGORY_COLOR.read })
-    c.text(wikiX + 16, wikiY + 92, reads === 1 ? 'leitura' : 'leituras', { size: 10, fill: INK.muted })
+    c.text(wikiX + 16, wikiY + 92, reads === 1 ? 'read' : 'reads', { size: 10, fill: INK.muted })
     const wx2 = wikiX + rightW / 2
     c.text(wx2, wikiY + 76, String(writes), { size: 22, weight: 600, font: 'display', fill: CATEGORY_COLOR.write })
-    c.text(wx2, wikiY + 92, writes === 1 ? 'escrita' : 'escritas', { size: 10, fill: INK.muted })
+    c.text(wx2, wikiY + 92, writes === 1 ? 'write' : 'writes', { size: 10, fill: INK.muted })
     c.push(`<line x1="${n(wikiX + 14)}" y1="${n(wikiY + 106)}" x2="${n(wikiX + rightW - 14)}" y2="${n(wikiY + 106)}" stroke="${INK.hairline}"/>`)
-    if (recentWiki.length === 0) c.text(wikiX + 16, wikiY + 128, 'nenhum acesso ainda', { size: 11, fill: INK.muted })
+    if (recentWiki.length === 0) c.text(wikiX + 16, wikiY + 128, 'no access yet', { size: 11, fill: INK.muted })
     recentWiki.forEach((mark, i) => {
       const ry = wikiY + 126 + i * 24
       const isHot = now - mark.at < WIKI_HOT_MS
@@ -617,11 +610,11 @@ const network: Section = (c, x, y, w, { s, now, agents }) => {
     c.text(kx + 24, ky, label, { size: 10, fill: INK.muted })
     kx += label.length * 5.6 + 42
   }
-  legend(mainColor, wide ? '▼ ordem / mensagem' : '▼ ordem')
-  legend(INK.primary, wide ? '▲ resposta (cor do subagente)' : '▲ resposta')
-  legend(CATEGORY_COLOR.read, wide ? 'lendo a wiki' : 'lê wiki')
-  legend(CATEGORY_COLOR.write, wide ? 'escrevendo na wiki' : 'escreve')
-  legend(INK.secondary, '2º plano', true)
+  legend(mainColor, wide ? '▼ task / message' : '▼ task')
+  legend(INK.primary, wide ? '▲ reply (subagent color)' : '▲ reply')
+  legend(CATEGORY_COLOR.read, wide ? 'reading the wiki' : 'reads wiki')
+  legend(CATEGORY_COLOR.write, wide ? 'writing the wiki' : 'writes')
+  legend(INK.secondary, 'background', true)
   return h
 }
 
@@ -654,19 +647,19 @@ const contextSection: Section = (c, x, y, w, { s, now, agents }) => {
   const chartH = 64
   const h = 148 + legendRows * 20 + (legendRows ? 8 : 0) + chartH + (subs.length ? 62 + subs.length * 22 : 32)
   c.shell(x, y, w, h)
-  c.heading(x, y, w, 'Janela de contexto', `${modelLabel(main?.model)} · janela ${formatTokens(window)}`)
+  c.heading(x, y, w, 'Context window', `${modelLabel(main?.model)} · window ${formatTokens(window)}`)
   const x0 = x + 21
   const iw = w - 42
 
   const big = percent === undefined ? '—' : `${percent}%`
   c.text(x0 - 1, y + 98, big, { size: 40, weight: 600, font: 'display', spacing: -1.5, fill: percent === undefined ? INK.muted : INK.primary })
   const bx = x0 + big.length * 25 + 16
-  c.text(bx, y + 80, tokens === undefined ? 'sem leitura ainda' : `${formatTokens(tokens)} de ${formatTokens(window)} tokens`, { size: 13, weight: 500 })
+  c.text(bx, y + 80, tokens === undefined ? 'no reading yet' : `${formatTokens(tokens)} of ${formatTokens(window)} tokens`, { size: 13, weight: 500 })
   const free = tokens === undefined ? undefined : Math.max(0, (ctx?.compactAt ?? window) - tokens)
   c.text(
     bx,
     y + 97,
-    fit(free === undefined ? 'a primeira resposta do principal preenche este quadro' : ctx?.compactAt ? `${formatTokens(free)} até o autocompact` : `${formatTokens(free)} livres`, x0 + iw - bx, 6),
+    fit(free === undefined ? 'fills in after the main session replies' : ctx?.compactAt ? `${formatTokens(free)} until autocompact` : `${formatTokens(free)} free`, x0 + iw - bx, 6),
     { size: 11, fill: free !== undefined && ctx?.compactAt && free < window * 0.1 ? STATUS.warning : INK.muted },
   )
 
@@ -728,21 +721,21 @@ const contextSection: Section = (c, x, y, w, { s, now, agents }) => {
     )
     if (lastPoint) c.push(`<circle cx="${n(xOf(now))}" cy="${n(yOf(lastPoint.tokens))}" r="3" fill="${color}"/>`)
   } else {
-    c.text(x0 + iw / 2, top + chartH / 2 + 4, 'a curva aparece depois da primeira resposta', { size: 11, fill: INK.muted, anchor: 'middle' })
+    c.text(x0 + iw / 2, top + chartH / 2 + 4, 'the curve appears after the first reply', { size: 11, fill: INK.muted, anchor: 'middle' })
   }
   for (const at of ctx?.compactions ?? []) {
     if (at < t0) continue
     const cx = xOf(at)
-    c.push(`<line x1="${n(cx)}" y1="${n(top)}" x2="${n(cx)}" y2="${n(top + chartH)}" stroke="${STATUS.warning}" stroke-width="1.2" stroke-dasharray="2 3"><title>compactação · ${clock(at)}</title></line>`)
+    c.push(`<line x1="${n(cx)}" y1="${n(top)}" x2="${n(cx)}" y2="${n(top + chartH)}" stroke="${STATUS.warning}" stroke-width="1.2" stroke-dasharray="2 3"><title>compaction · ${clock(at)}</title></line>`)
   }
   const compactions = ctx?.compactions.length ?? 0
-  c.text(x0, top + chartH + 18, `desde ${clock(t0).slice(0, 5)}`, { size: 10, fill: INK.muted, font: 'mono', tabular: true })
-  c.text(x0 + iw, top + chartH + 18, `pico ${formatTokens(ctx?.peak ?? 0)} · ${plural(compactions, 'compactação', 'compactações')}`, { size: 10, fill: INK.muted, anchor: 'end' })
+  c.text(x0, top + chartH + 18, `since ${clock(t0).slice(0, 5)}`, { size: 10, fill: INK.muted, font: 'mono', tabular: true })
+  c.text(x0 + iw, top + chartH + 18, `peak ${formatTokens(ctx?.peak ?? 0)} · ${plural(compactions, 'compaction', 'compactions')}`, { size: 10, fill: INK.muted, anchor: 'end' })
   cy = top + chartH + 40
 
   if (subs.length) {
     c.push(`<line x1="${n(x0)}" y1="${n(cy - 8)}" x2="${n(x0 + iw)}" y2="${n(cy - 8)}" stroke="${INK.hairline}"/>`)
-    c.text(x0, cy + 10, 'Contexto dos subagentes', { size: 11, fill: INK.muted })
+    c.text(x0, cy + 10, 'Subagent context', { size: 11, fill: INK.muted })
     cy += 28
     const barW = Math.min(140, iw * 0.35)
     subs.forEach((row, i) => {
@@ -768,10 +761,10 @@ const stats: Section = (c, x, y, w, { s }) => {
   const pagesRead = Object.values(s.wiki).filter(page => page.reads > 0).length
   const pagesWritten = Object.values(s.wiki).filter(page => page.writes > 0).length
   const tiles: [string, string, string, boolean][] = [
-    ['Passos', String(all.reduce((sum, row) => sum + row.steps, 0)), `${main?.steps ?? 0} na principal`, false],
-    ['Tools', String(tools), errors > 0 ? plural(errors, 'erro', 'erros') : 'sem erros', errors > 0],
-    ['Tokens', formatTokens(tokensIn + tokensOut), `${formatTokens(tokensOut)} escritos`, false],
-    ['Wiki', String(pagesRead), plural(pagesWritten, 'editada', 'editadas'), false],
+    ['Steps', String(all.reduce((sum, row) => sum + row.steps, 0)), `${main?.steps ?? 0} in main`, false],
+    ['Tools', String(tools), errors > 0 ? plural(errors, 'error', 'errors') : 'no errors', errors > 0],
+    ['Tokens', formatTokens(tokensIn + tokensOut), `${formatTokens(tokensOut)} out`, false],
+    ['Wiki', String(pagesRead), plural(pagesWritten, 'edited', 'edited'), false],
   ]
   const cols = w >= 560 ? 4 : 2
   const gap = 10
@@ -797,7 +790,7 @@ const stats: Section = (c, x, y, w, { s }) => {
     let bx = x + 2
     for (const [model, t] of models) {
       const segment = Math.max(3, ((t.input + t.output) / total) * bw)
-      const title = `${modelLabel(model)} · ${formatTokens(t.input)} lidos · ${formatTokens(t.output)} escritos`
+      const title = `${modelLabel(model)} · ${formatTokens(t.input)} in · ${formatTokens(t.output)} out`
       c.push(`<rect x="${n(bx)}" y="${n(by)}" width="${n(segment)}" height="6" rx="3" fill="${FAMILY_COLOR[family(model)]}"><title>${esc(title)}</title></rect>`)
       bx += segment + 2
     }
@@ -828,7 +821,7 @@ const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => 
   const t1 = Math.max(now, t0 + 60_000)
   const inWindow = (at: number) => at >= t0
   const lanes: Lane[] = [
-    { name: 'principal', color: agentColor(main), kind: 'agent', row: main },
+    { name: 'main', color: agentColor(main), kind: 'agent', row: main },
     { name: 'advisor', color: FAMILY_COLOR[family(s.advisorModel ?? 'fable')], kind: 'advisor' },
     { name: 'wiki', color: INK.primary, kind: 'wiki' },
     ...agents
@@ -840,7 +833,7 @@ const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => 
   const top = y + 52
   const h = 52 + lanes.length * laneH + 50
   c.shell(x, y, w, h)
-  c.heading(x, y, w, 'Linha do tempo', isWindowed ? `últimos ${axisDuration(windowMs)}` : `desde ${clock(t0).slice(0, 5)}`)
+  c.heading(x, y, w, 'Timeline', isWindowed ? `last ${axisDuration(windowMs)}` : `since ${clock(t0).slice(0, 5)}`)
   const labelW = w >= 560 ? 132 : 86
   const tx = x + 21 + labelW
   const tw = w - 42 - labelW - 6
@@ -849,7 +842,7 @@ const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => 
     const gx = tx + (tw * i) / 4
     c.push(`<line x1="${n(gx)}" y1="${n(top - 4)}" x2="${n(gx)}" y2="${n(top + lanes.length * laneH)}" stroke="${INK.hairline}"/>`)
     if (i % 2 === 1 && tw < 320) continue
-    const label = i === 4 ? 'agora' : `−${axisDuration(((t1 - t0) * (4 - i)) / 4)}`
+    const label = i === 4 ? 'now' : `−${axisDuration(((t1 - t0) * (4 - i)) / 4)}`
     c.text(gx, top + lanes.length * laneH + 18, label, {
       size: 10,
       fill: INK.muted,
@@ -876,7 +869,7 @@ const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => 
           const isDown = link.to === row.id
           const tint = isDown ? agentColor(main) : lane.color
           const tip = isDown ? `M ${n(lx - 4)} ${n(ly - 12)} l 8 0 l -4 6 z` : `M ${n(lx - 4)} ${n(ly + 12)} l 8 0 l -4 -6 z`
-          const what = link.kind === 'reply' ? 'resposta' : link.kind === 'message' ? 'mensagem' : 'ordem'
+          const what = link.kind === 'reply' ? 'reply' : link.kind === 'message' ? 'message' : 'task'
           c.push(`<path d="${tip}" fill="${tint}"><title>${esc(`${clock(link.at)} · ${what} · ${formatTokens(link.chars)} chars`)}</title></path>`)
         }
       }
@@ -939,58 +932,33 @@ const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => 
     kx += label.length * 5.4 + 28
   }
   legend(gx => `<rect x="${n(gx + 2)}" y="${n(ky - 9)}" width="3" height="10" rx="1.5" fill="${INK.secondary}"/>`, 'tool')
-  legend(gx => `<path d="M ${n(gx)} ${n(ky - 8)} l 8 0 l -4 6 z" fill="${INK.secondary}"/>`, 'ordem')
-  legend(gx => `<path d="M ${n(gx)} ${n(ky)} l 8 0 l -4 -6 z" fill="${INK.secondary}"/>`, 'resposta')
+  legend(gx => `<path d="M ${n(gx)} ${n(ky - 8)} l 8 0 l -4 6 z" fill="${INK.secondary}"/>`, 'task')
+  legend(gx => `<path d="M ${n(gx)} ${n(ky)} l 8 0 l -4 -6 z" fill="${INK.secondary}"/>`, 'reply')
   legend(gx => `<rect x="${n(gx + 1)}" y="${n(ky - 7.5)}" width="7" height="7" rx="1.5" transform="rotate(45 ${n(gx + 4.5)} ${n(ky - 4)})" fill="${INK.secondary}"/>`, 'advisor')
-  legend(gx => `<circle cx="${n(gx + 4)}" cy="${n(ky - 4)}" r="3.5" fill="none" stroke="${INK.secondary}" stroke-width="1.4"/>`, 'lida')
-  legend(gx => `<rect x="${n(gx)}" y="${n(ky - 8)}" width="8" height="8" rx="2" fill="${INK.secondary}"/>`, 'editada')
+  legend(gx => `<circle cx="${n(gx + 4)}" cy="${n(ky - 4)}" r="3.5" fill="none" stroke="${INK.secondary}" stroke-width="1.4"/>`, 'read')
+  legend(gx => `<rect x="${n(gx)}" y="${n(ky - 8)}" width="8" height="8" rx="2" fill="${INK.secondary}"/>`, 'edited')
   return h
 }
 
 const wiki: Section = (c, x, y, w, { s, now }) => {
   const pages = Object.values(s.wiki).sort((a, b) => b.writes - a.writes || b.lastAt - a.lastAt)
-  const declared = s.declared
   const shown = pages.slice(0, 10)
-  const declRows = declared === null ? 1 : Math.max(1, declared.length)
   const rowH = 30
-  const h = 62 + 22 + declRows * 24 + 30 + 4 + Math.max(1, shown.length) * rowH + (pages.length > shown.length ? 22 : 0) + 12
+  const h = 62 + 4 + Math.max(1, shown.length) * rowH + (pages.length > shown.length ? 22 : 0) + 12
   c.shell(x, y, w, h)
   const readCount = pages.filter(page => page.reads > 0).length
   const writeCount = pages.filter(page => page.writes > 0).length
-  c.heading(x, y, w, 'Wiki', `${plural(readCount, 'lida', 'lidas')} · ${plural(writeCount, 'editada', 'editadas')} · ${plural(s.wikiSearches, 'busca', 'buscas')}`)
+  c.heading(x, y, w, 'Wiki', `${readCount} read · ${writeCount} edited · ${plural(s.wikiSearches, 'search', 'searches')}`)
 
   let cy = y + 62
-  c.text(x + 21, cy, 'Declaradas na linha Wiki:', { size: 11, fill: INK.muted })
-  cy += 22
-  if (declared === null) {
-    warnIcon(c, x + 28, cy - 4)
-    c.text(x + 43, cy, fit('a resposta ainda não abriu com Wiki:', w - 64, 6), { size: 12, fill: INK.secondary })
-    cy += 24
-  } else if (declared.length === 0) {
-    c.text(x + 21, cy, 'none', { size: 12, fill: INK.secondary, font: 'mono' })
-    cy += 24
-  } else {
-    for (const slug of declared) {
-      const page = s.wiki[slug]
-      const touched = (page?.reads ?? 0) + (page?.writes ?? 0) > 0
-      if (touched) checkIcon(c, x + 28, cy - 4)
-      else warnIcon(c, x + 28, cy - 4)
-      c.text(x + 43, cy, fit(slug, w - 130, 7.3), { size: 12, font: 'mono', fill: INK.primary })
-      c.text(x + w - 21, cy, touched ? 'lida' : 'não lida', { size: 11, fill: touched ? INK.muted : INK.secondary, anchor: 'end' })
-      cy += 24
-    }
-  }
+  c.text(x + 21, cy, 'Touched this session', { size: 11, fill: INK.muted })
   cy += 4
-  c.push(`<line x1="${n(x + 21)}" y1="${n(cy)}" x2="${n(x + w - 21)}" y2="${n(cy)}" stroke="${INK.hairline}"/>`)
-  cy += 26
-  c.text(x + 21, cy, 'Tocadas na sessão', { size: 11, fill: INK.muted })
-  cy += 4
-  if (shown.length === 0) c.text(x + 21, cy + 22, 'nenhuma página aberta ainda', { size: 12, fill: INK.muted })
+  if (shown.length === 0) c.text(x + 21, cy + 22, 'no pages opened yet', { size: 12, fill: INK.muted })
   const maxReads = Math.max(1, ...shown.map(page => page.reads))
   const barW = w >= 560 ? 110 : 52
   shown.forEach((page, i) => {
     const mid = cy + i * rowH + rowH / 2 + 2
-    c.push(`<g><title>${esc(`${page.slug}.md · ${plural(page.reads, 'leitura', 'leituras')} · ${plural(page.writes, 'edição', 'edições')}`)}</title>`)
+    c.push(`<g><title>${esc(`${page.slug}.md · ${plural(page.reads, 'read', 'reads')} · ${plural(page.writes, 'edit', 'edits')}`)}</title>`)
     if (page.writes > 0) c.push(`<rect x="${n(x + 21)}" y="${n(mid - 4.5)}" width="9" height="9" rx="2.5" fill="${INK.primary}"/>`)
     else c.push(`<circle cx="${n(x + 25.5)}" cy="${n(mid)}" r="4.2" fill="none" stroke="${INK.secondary}" stroke-width="1.4"/>`)
     const tailW = 44
@@ -1000,7 +968,7 @@ const wiki: Section = (c, x, y, w, { s, now }) => {
     if (page.writes > 0) {
       const ex = barX - 10 - 52
       c.push(`<rect x="${n(ex)}" y="${n(mid - 9)}" width="52" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.07"/>`)
-      c.text(ex + 26, mid + 3.5, 'editada', { size: 10, weight: 600, anchor: 'middle', fill: INK.primary })
+      c.text(ex + 26, mid + 3.5, 'edited', { size: 10, weight: 600, anchor: 'middle', fill: INK.primary })
     }
     c.push(`<rect x="${n(barX)}" y="${n(mid - 2)}" width="${barW}" height="4" rx="2" fill="${INK.hairline}"/>`)
     c.push(`<rect x="${n(barX)}" y="${n(mid - 2)}" width="${n(Math.max(4, (page.reads / maxReads) * barW))}" height="4" rx="2" fill="${INK.secondary}"/>`)
@@ -1008,7 +976,7 @@ const wiki: Section = (c, x, y, w, { s, now }) => {
     c.push(`</g>`)
   })
   if (pages.length > shown.length) {
-    c.text(x + 21, cy + shown.length * rowH + 18, `+${plural(pages.length - shown.length, 'página', 'páginas')}`, { size: 11, fill: INK.muted })
+    c.text(x + 21, cy + shown.length * rowH + 18, `+${plural(pages.length - shown.length, 'page', 'pages')}`, { size: 11, fill: INK.muted })
   }
   return h
 }
@@ -1018,8 +986,8 @@ const feed: Section = (c, x, y, w, { s }) => {
   const rowH = 26
   const h = 52 + Math.max(1, events.length) * rowH + 14
   c.shell(x, y, w, h)
-  c.heading(x, y, w, 'Agora', 'tail -f')
-  if (events.length === 0) c.text(x + 21, y + 74, 'aguardando o primeiro evento…', { size: 12, fill: INK.muted })
+  c.heading(x, y, w, 'Now', 'tail -f')
+  if (events.length === 0) c.text(x + 21, y + 74, 'waiting for the first event…', { size: 12, fill: INK.muted })
   const whoW = w >= 560 ? 130 : 84
   events.forEach((event, i) => {
     const mid = y + 48 + i * rowH + rowH / 2 + 4

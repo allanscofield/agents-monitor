@@ -1,7 +1,7 @@
 #!/bin/bash
-# Uso: shoot.sh <arquivo.svg> <prefixo>  ->  <prefixo>.png com o SVG inteiro.
-# O Quick Look só rasteriza quadrado, então o SVG é fatiado em quadrados da
-# largura dele, rasterizado e costurado de volta (precisa do Pillow).
+# Usage: shoot.sh <file.svg> <prefix>  ->  <prefix>.png with the whole SVG.
+# Quick Look only rasterizes squares, so the SVG is cut into squares of its
+# width, rasterized and stitched back together (needs Pillow).
 set -euo pipefail
 svg="$1"
 out="$2"
