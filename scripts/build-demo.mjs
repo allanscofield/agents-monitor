@@ -1,6 +1,6 @@
-// Uso: node scripts/build-demo.mjs [saída.html]
-// Gera um HTML autocontido que roda os reducers e o renderSvg do plugin no navegador
-// com um roteiro fictício de operações (demo/scenario.js), com play, pause e reset.
+// Usage: node scripts/build-demo.mjs [out.html]
+// Builds a self-contained HTML page that runs the plugin's reducers and renderSvg in the browser
+// over a scripted, fictional session (demo/scenario.js), with play, pause and reset.
 import fs from 'node:fs'
 import path from 'node:path'
 import { stripTypeScriptTypes } from 'node:module'
@@ -18,7 +18,7 @@ const sources = {
 const embedded = JSON.stringify(sources).replace(/<\//g, '<\\/')
 
 const html = `<!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -50,15 +50,15 @@ const html = `<!doctype html>
 <div class="bar">
   <button id="play" class="primary" aria-label="Play"></button>
   <button id="reset" aria-label="Reset"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5v3h3"/></svg>Reset</button>
-  <div class="speed" role="group" aria-label="Velocidade">
+  <div class="speed" role="group" aria-label="Speed">
     <button data-speed="1" aria-pressed="true">1×</button><button data-speed="2" aria-pressed="false">2×</button><button data-speed="4" aria-pressed="false">4×</button>
   </div>
-  <label class="loop"><input id="loop" type="checkbox" checked> repetir</label>
+  <label class="loop"><input id="loop" type="checkbox" checked> loop</label>
   <div class="track">
-    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Posição da simulação">
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Playback position">
     <span id="time" class="time">0:00 / 1:06</span>
   </div>
-  <span class="hint">espaço: play/pause · R: reset</span>
+  <span class="hint">space: play/pause · R: reset</span>
 </div>
 <div id="stage" class="stage"></div>
 <script type="module">

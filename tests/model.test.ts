@@ -42,22 +42,6 @@ describe('wikiHits', () => {
   })
 })
 
-describe('parseDeclared', () => {
-  test('reads the acknowledgement line the CLAUDE.md gate asks for', () => {
-    expect(model.parseDeclared('Wiki: how-we-work, code-conventions, claude-tooling\n\nMapeei...')).toEqual([
-      'how-we-work',
-      'code-conventions',
-      'claude-tooling',
-    ])
-    expect(model.parseDeclared('**Wiki:** `docs/routing.md`, overview')).toEqual(['routing', 'overview'])
-  })
-
-  test('none is an empty declaration and no line is null', () => {
-    expect(model.parseDeclared('Wiki: none, a pergunta não toca código')).toEqual([])
-    expect(model.parseDeclared('Sem a linha aqui')).toBe(null)
-  })
-})
-
 describe('modelLabel and family', () => {
   test('turns model ids and aliases into names', () => {
     expect(model.modelLabel('claude-opus-5-5')).toBe('Opus 5.5')
@@ -70,13 +54,13 @@ describe('modelLabel and family', () => {
 })
 
 describe('reducers', () => {
-  test('a step counts tokens per model, the advisor call and the declared pages', () => {
+  test('a step counts tokens per model and the advisor call', () => {
     let s = model.emptySnapshot(T0, 'fable')
     s = model.applyStep(s, {
       at: T0 + 1000,
       model: 'claude-opus-5-5',
       effort: 'high',
-      answer: 'Wiki: routing, overview',
+      answer: 'Done.',
       usage: { model: 'claude-opus-5-5', input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 100, cache_creation_input_tokens: 5 },
       advisorCalls: [{ startedAt: T0 + 500, endedAt: T0 + 900 }],
     })
@@ -84,16 +68,8 @@ describe('reducers', () => {
     expect(s.agents.main?.tokensOut).toBe(20)
     expect(s.tokens['claude-opus-5-5']).toEqual({ input: 115, output: 20 })
     expect(s.advisor).toEqual([{ at: T0 + 500, endedAt: T0 + 900, agentId: 'main' }])
-    expect(s.declared).toEqual(['routing', 'overview'])
   })
 
-  test('the first declaration sticks and later answers do not overwrite it', () => {
-    let s = model.emptySnapshot(T0)
-    const step = (answer: string) => ({ at: T0, model: 'claude-opus-5-5', answer, usage: null, advisorCalls: [] })
-    s = model.applyStep(s, step('Wiki: routing'))
-    s = model.applyStep(s, step('Wiki: none'))
-    expect(s.declared).toEqual(['routing'])
-  })
 
   test('a subagent lives from spawn to its turn.complete, its tools on its own row', () => {
     let s = model.emptySnapshot(T0)
@@ -125,11 +101,10 @@ describe('reducers', () => {
   test('history from a reload rebuilds the wiki and the subagents', () => {
     const s = model.applyHistory(
       model.emptySnapshot(T0),
-      { assistantTexts: ['Wiki: routing'], toolUses: [{ tool: 'Read', input: { file_path: '/r/docs/routing.md' } }] },
+      { toolUses: [{ tool: 'Read', input: { file_path: '/r/docs/routing.md' } }] },
       [{ id: 'b2', type: 'worker', description: 'Apply fix', status: 'completed', toolUses: [{ tool: 'Edit', input: { file_path: '/r/docs/log.md' } }] }],
     )
     expect(s.isBackfilled).toBe(true)
-    expect(s.declared).toEqual(['routing'])
     expect(s.wiki.routing?.reads).toBe(1)
     expect(s.wiki.log?.writes).toBe(1)
     expect(s.agents.b2?.status).toBe('done')
@@ -140,7 +115,7 @@ describe('interaction', () => {
   function dispatched() {
     let s = model.emptySnapshot(T0)
     s = model.applyTurnStart(s, T0)
-    s = model.applySpawn(s, { at: T0 + 1000, agentId: 'a1', type: 'explorer', description: 'Map sync', name: 'scout', prompt: 'Mapeie o sync\ncom detalhes', model: 'claude-sonnet-5-5' })
+    s = model.applySpawn(s, { at: T0 + 1000, agentId: 'a1', type: 'explorer', description: 'Map sync', name: 'scout', prompt: 'Map the sync job\nin detail', model: 'claude-sonnet-5-5' })
     return s
   }
 
@@ -148,7 +123,7 @@ describe('interaction', () => {
     const s = dispatched()
     expect(s.links).toEqual([{ at: T0 + 1000, from: 'main', to: 'a1', kind: 'dispatch', chars: 26 }])
     expect(s.agents.a1?.promptChars).toBe(26)
-    expect(s.agents.a1?.promptHead).toBe('Mapeie o sync com detalhes')
+    expect(s.agents.a1?.promptHead).toBe('Map the sync job in detail')
     expect(s.feed.at(-1)?.text).toContain('prompt 26 chars')
   })
 
@@ -158,7 +133,7 @@ describe('interaction', () => {
     expect(model.phaseOf(s, row(), T0 + 2000)).toMatchObject({ kind: 'dispatch', flow: 'down', isBurst: true })
     s = model.applyToolStart(s, { at: T0 + 20_000, agentId: 'a1', tool: 'Read', input: { file_path: '/r/x.swift' } })
     expect(model.phaseOf(s, row(), T0 + 30_000)).toMatchObject({ kind: 'working', flow: 'down', isBurst: false })
-    s = model.applyTurnComplete(s, { at: T0 + 40_000, agentId: 'a1', reason: 'answer', answer: 'Relatório: tudo certo' })
+    s = model.applyTurnComplete(s, { at: T0 + 40_000, agentId: 'a1', reason: 'answer', answer: 'Report: all good here' })
     expect(s.links.at(-1)).toEqual({ at: T0 + 40_000, from: 'a1', to: 'main', kind: 'reply', chars: 21 })
     expect(row().replyChars).toBe(21)
     expect(model.phaseOf(s, row(), T0 + 45_000)).toMatchObject({ kind: 'reply', flow: 'up', isBurst: true })
@@ -176,7 +151,7 @@ describe('interaction', () => {
 
   test('SendMessage to a running subagent by name is a message down the cable', () => {
     let s = dispatched()
-    s = model.applyToolStart(s, { at: T0 + 30_000, tool: 'SendMessage', input: { to: 'scout', message: 'olhe também o watch' } })
+    s = model.applyToolStart(s, { at: T0 + 30_000, tool: 'SendMessage', input: { to: 'scout', message: 'also see the watch.' } })
     expect(s.links.at(-1)).toEqual({ at: T0 + 30_000, from: 'main', to: 'a1', kind: 'message', chars: 19 })
     expect(model.phaseOf(s, s.agents.a1!, T0 + 31_000)).toMatchObject({ kind: 'message', flow: 'down', isBurst: true })
     expect(s.feed.at(-1)?.category).toBe('message')
@@ -215,21 +190,22 @@ describe('interaction', () => {
       const down = renderSvg(s, { width, now: T0 + 3000 })
       expect(down).toContain('animateMotion')
       expect(down).toContain('keyPoints="0;1"')
-      expect(down).toContain('1 recebendo ordem')
+      expect(down).toContain('1 receiving task')
       expect(down).toContain('#3987E5')
     }
     const wide = renderSvg(s, { width: 1100, now: T0 + 3000 })
-    expect(wide).toContain('sendo lida agora')
+    expect(wide).toContain('being read now')
     expect(wide).toContain('sync-model')
-    expect(wide).toContain('▼ ordem 26')
-    s = model.applyTurnComplete(s, { at: T0 + 50_000, agentId: 'a1', reason: 'answer', answer: 'feito' })
+    expect(wide).toContain('▼ task 26')
+    s = model.applyTurnComplete(s, { at: T0 + 50_000, agentId: 'a1', reason: 'answer', answer: 'done.' })
     const up = renderSvg(s, { width: 1100, now: T0 + 52_000 })
     expect(up).toContain('keyPoints="1;0"')
-    expect(up).toContain('▲ resposta 5')
-    expect(up).toContain('1 respondendo')
+    expect(up).toContain('▲ reply 5')
+    expect(up).toContain('1 replying')
     const calm = renderSvg(s, { width: 1100, now: T0 + 50_000 + model.REPLY_MS + model.WIKI_HOT_MS + model.ADVISOR_HOT_MS })
     expect(calm).not.toContain('animateMotion')
-    expect(calm).toContain('✓ há')
+    expect(calm).toContain('✓ ')
+    expect(calm).toContain(' ago')
   })
 })
 
@@ -283,7 +259,7 @@ describe('context window', () => {
   })
 
   test('the pane draws the window, its slices, the autocompact line and each subagent context', () => {
-    let s = model.applySpawn(model.emptySnapshot(T0), { at: T0, agentId: 'a1', type: 'explorer', description: 'Mapear sync' })
+    let s = model.applySpawn(model.emptySnapshot(T0), { at: T0, agentId: 'a1', type: 'explorer', description: 'Map sync' })
     s = model.applyStep(s, step(T0 + 1, 50_000, 'a1'))
     s = model.applyContext(s, {
       at: T0 + 2,
@@ -299,14 +275,14 @@ describe('context window', () => {
     })
     for (const width of [460, 1100]) {
       const svg = renderSvg(s, { width, now: T0 + 60_000 })
-      expect(svg).toContain('Janela de contexto')
+      expect(svg).toContain('Context window')
       expect(svg).toContain('42%')
-      expect(svg).toContain('420k de 1.0M tokens')
+      expect(svg).toContain('420k of 1.0M tokens')
       expect(svg).toContain('autocompact')
-      expect(svg).toContain('Contexto dos subagentes')
+      expect(svg).toContain('Subagent context')
       expect(svg).toContain('50.0k · 25%')
     }
-    expect(renderSvg(model.emptySnapshot(T0), { width: 460, now: T0 })).toContain('sem leitura ainda')
+    expect(renderSvg(model.emptySnapshot(T0), { width: 460, now: T0 })).toContain('no reading yet')
   })
 })
 
@@ -356,7 +332,7 @@ describe('renderSvg', () => {
     for (let a = 0; a < 30; a++) s = model.applySpawn(s, { at: T0 + a, agentId: `x${a}`, type: 'explorer', description: `Tarefa ${a}` })
     const wide = renderSvg(s, { width: 1100, now: T0 + 1000 })
     expect(wide.match(/height="30" rx="10"/g)?.length).toBe(14)
-    expect(wide).toContain('+16 subagentes anteriores')
+    expect(wide).toContain('+16 earlier subagents')
     const narrow = renderSvg(s, { width: 460, now: T0 + 1000 })
     expect(narrow.match(/height="30" rx="10"/g)?.length).toBe(12)
   })
@@ -379,13 +355,8 @@ describe('renderSvg', () => {
 
   test('an empty session draws its empty states, not a blank card', () => {
     const svg = renderSvg(model.emptySnapshot(T0), { width: 460, now: T0 + 1000 })
-    expect(svg).toContain('nenhum subagente nesta sessão ainda')
-    expect(svg).toContain('nenhuma página aberta ainda')
-    expect(svg).toContain('a resposta ainda não abriu com Wiki:')
+    expect(svg).toContain('no subagents in this session yet')
+    expect(svg).toContain('no pages opened yet')
   })
 
-  test('a declared page nobody opened is flagged as não lida', () => {
-    const s = model.applyStep(model.emptySnapshot(T0), { at: T0, model: 'claude-opus-5-5', answer: 'Wiki: routing', usage: null, advisorCalls: [] })
-    expect(renderSvg(s, { width: 460, now: T0 + 1000 })).toContain('não lida')
-  })
 })

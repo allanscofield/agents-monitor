@@ -6,7 +6,9 @@ import type {
   LinkKind,
   AgentStatus,
   Snapshot,
+  Stage,
   ToolCategory,
+  ToolSpan,
   WikiTouch,
 } from '../types'
 
@@ -18,6 +20,7 @@ const WIKI_MARK_CAP = 300
 const ADVISOR_CAP = 120
 const LINK_CAP = 200
 const CONTEXT_CAP = 240
+const SPAN_CAP = 400
 const DEFAULT_WINDOW = 200_000
 
 export const DISPATCH_MS = 12_000
@@ -33,16 +36,28 @@ export function emptySnapshot(now: number, advisorModel?: string): Snapshot {
   return {
     startedAt: now,
     advisorModel,
-    agents: { [MAIN]: newAgent(MAIN, 'Sessão principal', 'main', now, 'idle') },
+    agents: { [MAIN]: newAgent(MAIN, 'Main session', 'main', now, 'idle') },
     advisor: [],
     wiki: {},
     wikiMarks: [],
     wikiSearches: 0,
-    declared: null,
     feed: [],
     links: [],
     tokens: {},
     isBackfilled: false,
+    ...sessionDefaults(),
+  }
+}
+
+function sessionDefaults() {
+  return {
+    spans: [],
+    toolStats: {},
+    files: {},
+    linesAdded: 0,
+    linesRemoved: 0,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    turns: 0,
   }
 }
 
@@ -169,6 +184,54 @@ export function toolSummary(tool: string, input: ToolInput): string {
   }
 }
 
+const TEST_COMMAND = /\b(pytest|jest|vitest|mocha|rspec|phpunit|ctest|go\s+test|cargo\s+test|swift\s+test|dotnet\s+test|mix\s+test|xcodebuild\b[^|;&]*\btest|gradlew?\b[^|;&]*\btest|mvn\b[^|;&]*\btest|(?:npm|pnpm|yarn|bun|deno)\s+(?:run\s+)?test|make\s+test|claude\s+plugin\s+test)\b/
+const SHIP_COMMAND = /\b(git\s+(?:commit|push|tag)|gh\s+pr\s+(?:create|merge)|gh\s+release|npm\s+publish|cargo\s+publish)\b/
+const REVIEW_COMMAND = /\b(git\s+(?:diff|status|log|show|blame)|gh\s+pr\s+(?:view|diff|checks))\b/
+const EDIT_COMMAND = /\b(sed\s+-i|perl\s+-pi|tee)\b|[^<>2&]>{1,2}\s*[\w./~-]/
+
+export function stageOf(tool: string, input: ToolInput): Stage {
+  const category = toolCategory(tool, input)
+  if (category === 'write') return 'edit'
+  if (category === 'agent') return 'delegate'
+  if (category === 'web') return 'research'
+  if (tool === 'Bash') {
+    const command = String(input.command ?? '')
+    if (TEST_COMMAND.test(command)) return 'test'
+    if (SHIP_COMMAND.test(command)) return 'ship'
+    if (REVIEW_COMMAND.test(command)) return 'review'
+    if (EDIT_COMMAND.test(command)) return 'edit'
+  }
+  return 'explore'
+}
+
+export function toolDetail(tool: string, input: ToolInput): string {
+  const summary = toolSummary(tool, input)
+  const name = shortTool(tool)
+  return summary.startsWith(name) ? summary.slice(name.length).trim() : summary
+}
+
+function lineCount(text: unknown): number {
+  return typeof text === 'string' && text.length > 0 ? text.split('\n').length : 0
+}
+
+export function editDelta(tool: string, input: ToolInput): { path: string; added: number; removed: number } | undefined {
+  const path = String(input.file_path ?? input.notebook_path ?? '')
+  if (!path) return undefined
+  if (tool === 'Edit') return { path, added: lineCount(input.new_string), removed: lineCount(input.old_string) }
+  if (tool === 'Write') return { path, added: lineCount(input.content), removed: 0 }
+  if (tool === 'NotebookEdit') return { path, added: lineCount(input.new_source), removed: 0 }
+  if (tool === 'MultiEdit' && Array.isArray(input.edits)) {
+    let added = 0
+    let removed = 0
+    for (const edit of input.edits as ToolInput[]) {
+      added += lineCount(edit?.new_string)
+      removed += lineCount(edit?.old_string)
+    }
+    return { path, added, removed }
+  }
+  return undefined
+}
+
 const DOC_PATH = /(?<![\w.-])(?:[\w.~-]+\/)*docs\/([A-Za-z0-9][\w.-]*?)\.md(?![\w])/g
 
 function slugsIn(text: string): string[] {
@@ -214,24 +277,12 @@ export function wikiHits(tool: string, input: ToolInput): { hits: WikiHit[]; isS
   return { hits: [], isSearch: false }
 }
 
-export function parseDeclared(text: string): string[] | null {
-  const match = text.match(/^\s*\**Wiki:\**\s*(.+)$/m)
-  if (!match?.[1]) return null
-  const body = match[1].trim()
-  if (/^none\b/i.test(body)) return []
-  return body
-    .split(/[,;]/)
-    .map(part => part.replace(/[`*_[\]]/g, '').replace(/^docs\//, '').replace(/\.md$/, '').trim())
-    .map(part => part.split(/\s/)[0] ?? '')
-    .filter(part => /^[A-Za-z0-9][\w.-]*$/.test(part))
-}
-
 function cap<T>(list: T[], max: number): T[] {
   return list.length > max ? list.slice(list.length - max) : list
 }
 
 function withAgent(s: Snapshot, id: string, at: number, fn: (row: AgentRow) => AgentRow): Snapshot {
-  const row = s.agents[id] ?? newAgent(id, `Agente ${id.slice(0, 6)}`, 'subagent', at)
+  const row = s.agents[id] ?? newAgent(id, `Agent ${id.slice(0, 6)}`, 'subagent', at)
   return { ...s, agents: { ...s.agents, [id]: fn(row) } }
 }
 
@@ -255,7 +306,7 @@ export function applyToolStart(s: Snapshot, call: ToolStart): Snapshot {
     next = withLink(next, { at: call.at, from: agentId, to: target, kind: 'message', chars })
     next = {
       ...next,
-      feed: cap([...next.feed, { at: call.at, agentId, category: 'message', text: `→ ${agentLabel(next, target)} · mensagem ${formatTokens(chars)} chars` }], FEED_CAP),
+      feed: cap([...next.feed, { at: call.at, agentId, category: 'message', text: `→ ${agentLabel(next, target)} · message ${formatTokens(chars)} chars` }], FEED_CAP),
     }
   } else if (call.tool !== 'Agent' && call.tool !== 'Task') {
     next = { ...next, feed: cap([...next.feed, { at: call.at, agentId, category, text }], FEED_CAP) }
@@ -264,7 +315,48 @@ export function applyToolStart(s: Snapshot, call: ToolStart): Snapshot {
   const { hits, isSearch } = wikiHits(call.tool, call.input)
   if (isSearch) next = { ...next, wikiSearches: next.wikiSearches + 1 }
   for (const hit of hits) next = applyWiki(next, call.at, agentId, hit)
+  return recordSpan(next, call, agentId, category, hits)
+}
+
+function recordSpan(s: Snapshot, call: ToolStart, agentId: string, category: ToolCategory, hits: WikiHit[]): Snapshot {
+  const detail = toolDetail(call.tool, call.input)
+  const span: ToolSpan = { agentId, tool: shortTool(call.tool), detail, start: call.at, outcome: 'running', stage: stageOf(call.tool, call.input), category }
+  const stat = s.toolStats[span.tool] ?? { n: 0, totalMs: 0, done: 0, fails: 0, lastDetail: '', lastFailed: false }
+  let next: Snapshot = {
+    ...s,
+    spans: cap([...s.spans, span], SPAN_CAP),
+    toolStats: { ...s.toolStats, [span.tool]: { ...stat, n: stat.n + 1, lastDetail: detail, lastFailed: false } },
+  }
+  if (hits.some(hit => hit.touch === 'read') && next.firstWikiReadAt === undefined) next = { ...next, firstWikiReadAt: call.at }
+  const delta = category === 'write' ? editDelta(call.tool, call.input) : undefined
+  if (delta) {
+    const file = next.files[delta.path] ?? { added: 0, removed: 0, edits: 0, lastAt: call.at }
+    next = {
+      ...next,
+      files: { ...next.files, [delta.path]: { added: file.added + delta.added, removed: file.removed + delta.removed, edits: file.edits + 1, lastAt: call.at } },
+      linesAdded: next.linesAdded + delta.added,
+      linesRemoved: next.linesRemoved + delta.removed,
+    }
+    if (hits.length === 0 && next.firstCodeEditAt === undefined) next = { ...next, firstCodeEditAt: call.at }
+  }
   return next
+}
+
+function closeSpan(s: Snapshot, agentId: string, isError: boolean, at: number): Snapshot {
+  for (let i = s.spans.length - 1; i >= 0; i--) {
+    const span = s.spans[i]
+    if (!span || span.agentId !== agentId || span.outcome !== 'running') continue
+    const ms = Math.max(0, at - span.start)
+    const spans = [...s.spans]
+    spans[i] = { ...span, end: at, outcome: isError ? 'error' : 'ok' }
+    const stat = s.toolStats[span.tool]
+    const toolStats = stat
+      ? { ...s.toolStats, [span.tool]: { ...stat, totalMs: stat.totalMs + ms, done: stat.done + 1, fails: stat.fails + (isError ? 1 : 0), lastFailed: isError } }
+      : s.toolStats
+    const slowest = !s.slowest || ms > s.slowest.ms ? { tool: span.tool, ms } : s.slowest
+    return { ...s, spans, toolStats, slowest }
+  }
+  return s
 }
 
 function applyWiki(s: Snapshot, at: number, agentId: string, hit: WikiHit): Snapshot {
@@ -283,9 +375,11 @@ function applyWiki(s: Snapshot, at: number, agentId: string, hit: WikiHit): Snap
   }
 }
 
-export function applyToolEnd(s: Snapshot, agentId: string | undefined, isError: boolean): Snapshot {
-  if (!isError) return s
+export function applyToolEnd(s: Snapshot, agentId: string | undefined, isError: boolean, at?: number): Snapshot {
   const id = agentId ?? MAIN
+  const closed = at === undefined ? s : closeSpan(s, id, isError, at)
+  if (!isError) return closed
+  s = closed
   const feed = [...s.feed]
   for (let i = feed.length - 1; i >= 0; i--) {
     const event = feed[i]
@@ -307,7 +401,7 @@ function findAgent(s: Snapshot, to: unknown): string | undefined {
 
 function agentLabel(s: Snapshot, id: string): string {
   const row = s.agents[id]
-  if (!row || id === MAIN) return 'principal'
+  if (!row || id === MAIN) return 'main'
   return row.name ?? row.type
 }
 
@@ -385,18 +479,24 @@ export function applyStep(s: Snapshot, step: Step): Snapshot {
   }))
   if (step.usage) {
     const old = next.tokens[model] ?? { input: 0, output: 0 }
-    next = { ...next, tokens: { ...next.tokens, [model]: { input: old.input + input, output: old.output + output } } }
+    const usage = next.usage
+    next = {
+      ...next,
+      tokens: { ...next.tokens, [model]: { input: old.input + input, output: old.output + output } },
+      usage: {
+        input: usage.input + step.usage.input_tokens,
+        output: usage.output + output,
+        cacheRead: usage.cacheRead + step.usage.cache_read_input_tokens,
+        cacheWrite: usage.cacheWrite + step.usage.cache_creation_input_tokens,
+      },
+    }
   }
   for (const call of step.advisorCalls) {
     next = {
       ...next,
       advisor: cap([...next.advisor, { at: call.startedAt, endedAt: call.endedAt, agentId }], ADVISOR_CAP),
-      feed: cap([...next.feed, { at: call.startedAt, agentId, category: 'advisor', text: 'advisor consultado' }], FEED_CAP),
+      feed: cap([...next.feed, { at: call.startedAt, agentId, category: 'advisor', text: 'advisor consulted' }], FEED_CAP),
     }
-  }
-  if (agentId === MAIN) {
-    const declared = parseDeclared(step.answer)
-    if (declared !== null && next.declared === null) next = { ...next, declared }
   }
   return next
 }
@@ -419,9 +519,9 @@ export function applyTurnComplete(s: Snapshot, end: TurnEnd): Snapshot {
     replyChars: agentId === MAIN || chars === undefined ? row.replyChars : chars,
     replyHead: agentId === MAIN || !end.answer ? row.replyHead : oneLine(end.answer, 120),
   }))
-  if (agentId === MAIN) return next
+  if (agentId === MAIN) return { ...next, turns: next.turns + 1 }
   const to = next.agents[agentId]?.parentId ?? MAIN
-  const text = status === 'done' ? `← respondeu ${to === MAIN ? 'ao principal' : `a ${agentLabel(next, to)}`}${chars ? ` · relatório ${formatTokens(chars)} chars` : ''}` : `terminou (${status})`
+  const text = status === 'done' ? `← replied to ${to === MAIN ? 'main' : agentLabel(next, to)}${chars ? ` · report ${formatTokens(chars)} chars` : ''}` : `ended (${status})`
   const withFeed = { ...next, feed: cap([...next.feed, { at: end.at, agentId, category: 'done' as const, text }], FEED_CAP) }
   return status === 'done' ? withLink(withFeed, { at: end.at, from: agentId, to, kind: 'reply', chars: chars ?? 0 }) : withFeed
 }
@@ -437,18 +537,14 @@ export type HistoryAgent = {
 
 export function applyHistory(
   s: Snapshot,
-  main: { assistantTexts: string[]; toolUses: { tool: string; input: ToolInput; isError?: boolean }[] },
+  main: { toolUses: { tool: string; input: ToolInput; isError?: boolean }[] },
   agents: HistoryAgent[],
 ): Snapshot {
   const at = s.startedAt
   let next = s
   for (const use of main.toolUses) {
     next = applyToolStart(next, { at, tool: use.tool, input: use.input })
-    next = applyToolEnd(next, MAIN, use.isError === true)
-  }
-  for (const text of main.assistantTexts) {
-    const declared = parseDeclared(text)
-    if (declared !== null && next.declared === null) next = { ...next, declared }
+    next = applyToolEnd(next, MAIN, use.isError === true, at)
   }
   for (const agent of agents) {
     if (!next.agents[agent.id]) {
@@ -456,7 +552,7 @@ export function applyHistory(
     }
     for (const use of agent.toolUses) {
       next = applyToolStart(next, { at, agentId: agent.id, tool: use.tool, input: use.input })
-      next = applyToolEnd(next, agent.id, use.isError === true)
+      next = applyToolEnd(next, agent.id, use.isError === true, at)
     }
     const status: AgentStatus =
       agent.status === 'completed' ? 'done' : agent.status === 'failed' || agent.status === 'killed' ? 'failed' : 'running'
@@ -512,7 +608,35 @@ export function isLive(s: Snapshot): boolean {
 }
 
 export function migrate(s: Snapshot): Snapshot {
-  return Array.isArray(s.links) ? s : { ...s, links: [] }
+  if (Array.isArray(s.links) && Array.isArray(s.spans) && s.usage) return s
+  return { ...sessionDefaults(), ...s, links: Array.isArray(s.links) ? s.links : [] }
+}
+
+export function applyCost(s: Snapshot, usd: number | undefined): Snapshot {
+  return usd === undefined || usd === s.costUsd ? s : { ...s, costUsd: usd }
+}
+
+export function applyWikiTotal(s: Snapshot, total: number | undefined): Snapshot {
+  return total === s.wikiTotal ? s : { ...s, wikiTotal: total }
+}
+
+export function openSpan(s: Snapshot, agentId: string): ToolSpan | undefined {
+  for (let i = s.spans.length - 1; i >= 0; i--) {
+    const span = s.spans[i]
+    if (span?.agentId === agentId) return span.outcome === 'running' ? span : undefined
+  }
+  return undefined
+}
+
+export function wikiGate(s: Snapshot): 'ok' | 'skipped' | 'waiting' {
+  if (s.firstCodeEditAt === undefined) return 'waiting'
+  return s.firstWikiReadAt !== undefined && s.firstWikiReadAt <= s.firstCodeEditAt ? 'ok' : 'skipped'
+}
+
+export function currentStage(s: Snapshot, now: number): Stage | undefined {
+  const last = s.spans[s.spans.length - 1]
+  if (last && (last.outcome === 'running' || now - (last.end ?? now) < 60_000)) return last.stage
+  return Object.values(s.agents).some(row => row.id !== MAIN && row.status === 'running') ? 'delegate' : undefined
 }
 
 export type Flow = 'down' | 'up' | 'both'

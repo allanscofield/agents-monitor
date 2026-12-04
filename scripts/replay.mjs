@@ -1,5 +1,5 @@
-// Uso: WINDOW_MS=1800000 node replay.mjs <pasta do plugin> <sessão.jsonl> <saída.svg> [largura] [agora em ms]
-// Reproduz um transcript do Claude Code nos mesmos reducers do plugin e grava o SVG do pane.
+// Usage: WINDOW_MS=1800000 node replay.mjs <plugin dir> <session.jsonl> <out.svg> [width] [now in ms]
+// Replays a Claude Code transcript through the plugin's own reducers and writes the pane SVG.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -36,21 +36,17 @@ function replay(rows, agentId, s) {
           usage: u ? { model: o.message.model, ...u } : null,
           advisorCalls: [],
         })
-      } else if (!agentId && s.declared === null) {
-        const text = content.filter(b => b.type === 'text').map(b => b.text).join('\n')
-        const declared = model.parseDeclared(text)
-        if (declared !== null) s = { ...s, declared }
       }
       for (const b of content) {
         if (b.type === 'tool_use') s = model.applyToolStart(s, { at, agentId, tool: b.name, input: b.input })
         if (b.type === 'server_tool_use' && b.name === 'advisor') {
           s = { ...s, advisor: [...s.advisor, { at, endedAt: at + 25000, agentId: agentId ?? 'main' }],
-            feed: [...s.feed, { at, agentId: agentId ?? 'main', category: 'advisor', text: 'advisor consultado' }] }
+            feed: [...s.feed, { at, agentId: agentId ?? 'main', category: 'advisor', text: 'advisor consulted' }] }
         }
       }
     } else {
       for (const b of content) {
-        if (b.type === 'tool_result' && b.is_error) s = model.applyToolEnd(s, agentId, true)
+        if (b.type === 'tool_result') s = model.applyToolEnd(s, agentId, Boolean(b.is_error), at)
       }
       const r = o.toolUseResult
       if (r && r.agentId && !agentId) {
@@ -91,4 +87,4 @@ const now = nowArg ? Number(nowArg) : Math.max(...s.feed.map(e => e.at)) + 20000
 const svg = renderSvg(s, { width: Number(widthArg || 900), now, windowMs: Number(process.env.WINDOW_MS || 0) })
 fs.writeFileSync(outSvg, svg)
 fs.writeFileSync(outSvg.replace(/\.svg$/, '.json'), JSON.stringify(s))
-console.log(`svg ${svg.length} chars, agents ${Object.keys(s.agents).length}, wiki ${Object.keys(s.wiki).length}, advisor ${s.advisor.length}, declared ${JSON.stringify(s.declared)}`)
+console.log(`svg ${svg.length} chars, agents ${Object.keys(s.agents).length}, wiki ${Object.keys(s.wiki).length}, advisor ${s.advisor.length}`)
